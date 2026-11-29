@@ -2435,11 +2435,12 @@ test.each(["visible", "missing", "page closed"])("image attachment readiness che
   };
   const composerForm = {
     getByRole: (role: string, options: { name: RegExp }) => {
-      expect(role).toBe("group");
+      expect(["group", "button"]).toContain(role);
       expect(options.name.test("codex-input-image-1.png")).toBe(true);
       expect(options.name.test("codex-input-image-1 (2026-11-29).png")).toBe(true);
       expect(options.name.test("codex-input-image-10.png")).toBe(false);
       return {
+        and() { return this; },
         or() { return this; },
         filter() { return this; },
         waitFor: async (state: { state: string; timeout: number }) => {
@@ -2450,8 +2451,16 @@ test.each(["visible", "missing", "page closed"])("image attachment readiness che
         },
       };
     },
+    getByAltText: (name: RegExp) => {
+      expect(name.test("codex-input-image-1.png")).toBe(true);
+      return {};
+    },
     locator: (selector: string) => {
-      if (selector.startsWith(".composer-attachment-surface") || selector.startsWith("[data-composer-attachments]")) return {};
+      if (selector === ":not([inert]):not([inert] *)"
+        || selector.startsWith(".composer-attachment-surface")
+        || selector.startsWith("[data-composer-attachments]")) {
+        return { and() { return this; } };
+      }
       if (selector === 'input[data-testid="upload-photos-input"], input[type="file"][multiple]:not([accept])') return input;
       expect(selector).toBe(CHATGPT_SEND_BUTTON_SELECTOR);
       return send;

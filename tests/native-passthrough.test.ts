@@ -3,6 +3,34 @@ import { forwardNativeCodexRequest } from "../src/native-passthrough";
 import { SUMMARY_PREFIX } from "../src/responses/compaction";
 import { rememberResponseState } from "../src/responses/state";
 
+test("retries only the native reserved web.run schema rejection, preserving other tools", async () => {
+  const run = { type: "function", name: "run", parameters: {} };
+  const other = { type: "function", name: "other", parameters: {} };
+  const web = { type: "namespace", name: "web", tools: [run, other] };
+  const hosted = { type: "web_search" };
+  const body = { model: "gpt-6.2-sol", tools: [web, hosted], input: "Find the project docs" };
+  for (const rejectedTool of ["web.run", "web.other"]) {
+    const requests: unknown[] = [];
+    const request = new Request("http://localhost/v1/responses", {
+      method: "POST",
+      headers: { authorization: "Bearer fixture-token", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const result = await forwardNativeCodexRequest(request, "responses", async upstream => {
+      requests.push(await upstream.json());
+      if (requests.length > 1) return Response.json({ accepted: true });
+      return Response.json({ error: {
+        type: "invalid_request_error", param: "tools",
+        message: `Invalid Value: 'tools'. Function '${rejectedTool}' is reserved for use by this model and must match the configured schema.`,
+      } }, { status: 400 });
+    }, body);
+    expect(result.status).toBe(rejectedTool === "web.run" ? 200 : 400);
+    expect(requests).toEqual(rejectedTool === "web.run"
+      ? [body, { ...body, tools: [{ ...web, tools: [other] }, hosted] }]
+      : [body]);
+  }
+});
+
 test("switches to a native model from a Web response referenced by ID", async () => {
   const previousId = `resp_${crypto.randomUUID()}`;
   const earlier = { type: "message", role: "user", content: "Start here" };

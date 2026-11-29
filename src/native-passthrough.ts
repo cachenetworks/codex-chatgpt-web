@@ -61,6 +61,32 @@ function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function withoutReservedWebRun(body: unknown): JsonObject | undefined {
+  if (!isObject(body) || !Array.isArray(body.tools)) return undefined;
+  const originalTools = body.tools;
+  const tools = originalTools.flatMap(tool => {
+    if (!isObject(tool)) return [tool];
+    if (tool.type === "function" && (tool.name === "web.run"
+      || (tool.namespace === "web" && tool.name === "run"))) return [];
+    if (tool.type !== "namespace" || tool.name !== "web" || !Array.isArray(tool.tools)) return [tool];
+    const members = tool.tools.filter(member =>
+      !isObject(member) || member.type !== "function" || member.name !== "run");
+    if (members.length === tool.tools.length) return [tool];
+    return members.length ? [{ ...tool, tools: members }] : [];
+  });
+  if (tools.length === originalTools.length && tools.every((tool, index) => tool === originalTools[index])) return undefined;
+  return { ...body, tools };
+}
+
+async function rejectedReservedWebRun(response: Response): Promise<boolean> {
+  if (response.status !== 400 || !response.headers.get("content-type")?.includes("application/json")) return false;
+  const payload: unknown = await response.clone().json().catch(() => undefined);
+  if (!isObject(payload) || !isObject(payload.error)) return false;
+  const { type, param, message } = payload.error;
+  return type === "invalid_request_error" && param === "tools" && typeof message === "string"
+    && message.includes("Function 'web.run' is reserved for use by this model and must match the configured schema.");
+}
+
 function nativeDiagnosticId(value: string | null): string | undefined {
   return value && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : undefined;
 }
@@ -231,6 +257,7 @@ export async function forwardNativeCodexRequest(
   let compactionRequest = endpoint === "responses/compact";
   let model: string | undefined;
   let body: BodyInit | undefined;
+  let reservedWebRunFallback: JsonObject | undefined;
   if (imageRequest) {
     // Standalone image requests use their own schema; never interpret them as Responses history.
     body = await request.arrayBuffer();
@@ -246,6 +273,9 @@ export async function forwardNativeCodexRequest(
       compactionRequest ||= endpoint === "responses" && isObject(tail) && tail.type === "compaction_trigger";
     }
     const scrubbed = scrubBridgeArtifactsForNative(parsedBody);
+    if (endpoint === "responses" || endpoint === "responses/compact") {
+      reservedWebRunFallback = withoutReservedWebRun(scrubbed.value);
+    }
     if (scrubbed.changed) {
       headers.delete("content-encoding");
       body = JSON.stringify(scrubbed.value);
@@ -262,7 +292,19 @@ export async function forwardNativeCodexRequest(
     // forwarding account headers to a redirect destination.
     redirect: imageRequest ? "manual" : "follow",
   });
-  const upstream = await fetchUpstream(upstreamRequest);
+  let upstream = await fetchUpstream(upstreamRequest);
+  // A schema validation error happens before sampling, so retrying the same input once
+  // with the incompatible declaration removed cannot repeat an executed tool or model turn.
+  if (reservedWebRunFallback && await rejectedReservedWebRun(upstream)) {
+    await upstream.body?.cancel();
+    headers.delete("content-encoding");
+    upstream = await fetchUpstream(new Request(upstreamRequest.url, {
+      method,
+      headers,
+      body: JSON.stringify(reservedWebRunFallback),
+      signal: request.signal,
+    }));
+  }
   if (compactionRequest && !upstream.ok) {
     console.warn(`[codex-chatgpt-web] native_compaction_upstream_failed ${JSON.stringify({
       endpoint, model, status: upstream.status,

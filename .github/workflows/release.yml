@@ -143,6 +143,8 @@ jobs:
             mv "$file" "$name"
           done < <(find . -mindepth 2 -type f -print0 | sort -z)
           find . -mindepth 1 -type d -empty -delete
+      - name: Add Windows setup executable
+        run: cp "release-assets/codex-web-gpt-${RELEASE_TAG#v}-win-x64.exe" release-assets/setup.exe
       - name: Create checksums
         run: |
           cd release-assets

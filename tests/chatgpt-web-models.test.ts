@@ -355,7 +355,7 @@ describe("fixed ChatGPT Web model routes", () => {
 
   test("new families honor effort, gate availability, and separate pinned retained conversations", () => {
     const config = { ...defaultConfig("full"), extraHighAvailable: true, proAvailable: true };
-    for (const family of ["5.6", "6"] as const) {
+    for (const family of ["5.6", "6", "6.2"] as const) {
       for (const effort of ["medium", "high", "xhigh"] as const) {
         const request = parsed(`chatgpt-web/gpt-${family}-sol`, effort);
         routeChatGptWebRequest(request, config);
@@ -366,9 +366,15 @@ describe("fixed ChatGPT Web model routes", () => {
       routeChatGptWebRequest(instant, config);
       expect(instant._chatgptModelFamily).toBe(family);
       expect(instant.options.reasoning).toBe("low");
-      for (const effort of ["low", "max", "ultra", "invented"]) {
-        expect(() => routeChatGptWebRequest(parsed(`chatgpt-web/gpt-${family}-sol`, effort), config)).toThrow("does not support effort");
+      for (const effort of ["low", "max", "ultra"]) {
+        const switched = parsed(`chatgpt-web/gpt-${family}-sol`, effort);
+        expect(routeChatGptWebRequest(switched, config).slug).toBe(`chatgpt-web/gpt-${family}-sol`);
+        expect(switched.options.reasoning).toBe("high");
       }
+      expect(routeChatGptWebRequest(parsed(`chatgpt-web/gpt-${family}-sol-instant`, "high"), config)
+        .adapterEffort).toBe("low");
+      expect(() => routeChatGptWebRequest(parsed(`chatgpt-web/gpt-${family}-sol`, "invented"), config))
+        .toThrow("does not support effort");
       expect(() => routeChatGptWebRequest(parsed(`chatgpt-web/gpt-${family}-sol`, "xhigh"), {
         ...config, extraHighAvailable: false,
       })).toThrow("does not support effort");

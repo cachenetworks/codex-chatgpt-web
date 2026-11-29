@@ -672,6 +672,12 @@ function resolveRouteEffort(
 ): ChatGptWebAutomaticModelRoute {
   if (!route.supportedCodexEfforts) return route;
   const effort = reasoning ?? route.codexEffort;
+  // Codex can carry reasoning from the previous model when changing the model slug.
+  // Preserve the selected model and use its default for an effort from a different model.
+  if (!route.supportedCodexEfforts.includes(effort as ChatGptWebCodexEffort)
+    && ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(effort)) {
+    return route;
+  }
   if (!chatGptWebRouteEfforts(route, capabilities).includes(effort as ChatGptWebCodexEffort)) {
     throw new Error(`${route.displayName} does not support effort ${JSON.stringify(effort)} for this account`);
   }

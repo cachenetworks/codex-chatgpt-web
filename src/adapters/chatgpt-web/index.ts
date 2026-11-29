@@ -29,7 +29,7 @@ import { createChatGptStructuredOutputValidator } from "./output-validation";
 import { chatGptWebTurnRetryPolicy } from "./retry-policy";
 import { TurnBroker, type BrokerToolRequest, type BrokerToolResult, type TurnBrokerOwner } from "./turn-broker";
 import { ChatGptTextFeed, ChatGptTraceFeed, chatGptCompactionSourceExecutionKey, chatGptInstructionLineage, chatGptThreadOwnershipKey, chatGptTurnExecutionKey, chatGptTurnRetryKey, chatGptTurnRoundKey, chatGptTurnSessions, type ChatGptBrowserOutcome, type ChatGptTraceEvent, type ChatGptTurnRuntime, type ChatGptTurnSession } from "./turn-execution";
-import { compileBiggerContextPrompt, estimateChatGptWebUsage } from "./usage";
+import { compileBiggerContextPrompt, createChatGptWebUsageEstimator } from "./usage";
 import { ChatGptThreadEnvironmentStore } from "./thread-environment";
 import {
   ChatGptLunaCheckpointStore,
@@ -432,7 +432,7 @@ export function createChatGptWebAdapter(
   );
 
   const startRuntime = (
-    parsed: CodexParsedRequest,
+    request: CodexParsedRequest,
     environment: ReturnType<typeof extractChatGptTurnEnvironment> | undefined,
     traceId: string,
     turnCapabilities: ChatGptWebCapabilities,
@@ -443,6 +443,13 @@ export function createChatGptWebAdapter(
       ) => void;
     } = {},
   ): ChatGptTurnRuntime => {
+    // This runtime starts a fresh summarization chat for compaction. Medium has the same
+    // GPT-6.2 Sol input limits as High and Extra High and avoids their longer reasoning pass.
+    // Retained checkpoints run through the source conversation's separate handoff path.
+    const parsed = request._compactionRequest && request._chatgptModelFamily === "6.2"
+      && (request.options.reasoning === "high" || request.options.reasoning === "xhigh")
+      ? { ...request, options: { ...request.options, reasoning: "medium" } }
+      : request;
     const manualRequest = isChatGptWebZeroRiskBackendModel(parsed.modelId);
     if (manualRequest !== manualInteraction) {
       throw new Error(
@@ -887,6 +894,11 @@ export function createChatGptWebAdapter(
         const turnCapabilities = parsed._compactionRequest && !manualRequest
           ? { ...configuredCapabilities, localToolsEnabled: false }
           : configuredCapabilities;
+        const estimateUsage = createChatGptWebUsageEstimator(turnCapabilities, experimentalBiggerContext ?? false, {
+          appName: provider.chatgptWeb?.appName,
+          ...(experimentalBiggerContext ? { captureLunaCheckpoint: false } : {}),
+          experimentalSkillAttachments,
+        });
         const mode = manualRequest
           ? { localTools: true }
           : resolveChatGptWebModelMode(parsed.modelId, parsed.options.reasoning, turnCapabilities);
@@ -1227,7 +1239,7 @@ export function createChatGptWebAdapter(
             emit({ type: "text_delta", text: summary, phase: "final_answer" });
             emitBrowserCompletion(
               { type: "final", answer: summary },
-              estimateChatGptWebUsage(parsed, { answer: summary, reasoning: [] }, turnCapabilities, experimentalBiggerContext, experimentalSkillAttachments, provider.chatgptWeb?.appName),
+              estimateUsage(parsed, { answer: summary, reasoning: [] }),
               emit,
             );
             chatGptWebTurnRetryPolicy.clear(retryKey);
@@ -1326,7 +1338,7 @@ export function createChatGptWebAdapter(
               session.setFinalEvents(session.roundEvents(roundKey));
               emitRoundBatch(buffer => emitBrowserCompletion(
                 settled,
-                estimateChatGptWebUsage(currentUsageInput(parsed), { answer: settled.answer, reasoning }, turnCapabilities, experimentalBiggerContext, experimentalSkillAttachments, provider.chatgptWeb?.appName),
+                estimateUsage(currentUsageInput(parsed), { answer: settled.answer, reasoning }),
                 buffer,
               ));
               session.completeRound(roundKey);
@@ -1348,7 +1360,7 @@ export function createChatGptWebAdapter(
                   if (replay.length === 0) emitRoundEvents(session.eventsForOutstandingReplay());
                   emitRoundBatch(buffer => emitToolBatch(
                     outstanding,
-                    estimateChatGptWebUsage(currentUsageInput(parsed), { reasoning, toolRequests: outstanding }, turnCapabilities, experimentalBiggerContext, experimentalSkillAttachments, provider.chatgptWeb?.appName),
+                    estimateUsage(currentUsageInput(parsed), { reasoning, toolRequests: outstanding }),
                     buffer,
                   ));
                   session.completeRound(roundKey);
@@ -1434,7 +1446,7 @@ export function createChatGptWebAdapter(
                 }
                 emitRoundBatch(buffer => emitBrowserCompletion(
                   completedOutcome,
-                  estimateChatGptWebUsage(currentUsageInput(parsed), { answer: completedOutcome.answer, reasoning: roundReasoning }, turnCapabilities, experimentalBiggerContext, experimentalSkillAttachments, provider.chatgptWeb?.appName),
+                  estimateUsage(currentUsageInput(parsed), { answer: completedOutcome.answer, reasoning: roundReasoning }),
                   buffer,
                 ));
                 session.completeRound(roundKey);
@@ -1494,7 +1506,7 @@ export function createChatGptWebAdapter(
                 session.setOutstanding(next.requests, roundReasoning, session.roundEvents(roundKey));
                 emitRoundBatch(buffer => emitToolBatch(
                   next.requests,
-                  estimateChatGptWebUsage(currentUsageInput(parsed), { reasoning: roundReasoning, toolRequests: next.requests }, turnCapabilities, experimentalBiggerContext, experimentalSkillAttachments, provider.chatgptWeb?.appName),
+                  estimateUsage(currentUsageInput(parsed), { reasoning: roundReasoning, toolRequests: next.requests }),
                   buffer,
                 ));
                 session.completeRound(roundKey);

@@ -1469,6 +1469,7 @@ test.each([false, true])("configured fresh compaction waits for cleanup and pres
       experimentalFreshConversationPerTurn: true },
   };
   const compact = request(true);
+  compact._chatgptModelFamily = "6.2";
   const sourceKey = `${chatGptWebExecutionNamespace(provider)}:${chatGptCompactionSourceExecutionKey(compact)}`;
   let finishSource!: (answer: string) => void;
   let releaseSource!: () => void;
@@ -1486,7 +1487,11 @@ test.each([false, true])("configured fresh compaction waits for cleanup and pres
   const worker = ChatGptBrowserWorker.forProvider(provider);
   const originalRun = worker.run;
   let starts = 0;
-  worker.run = async () => { starts += 1; return "Fresh checkpoint"; };
+  worker.run = async turn => {
+    starts += 1;
+    expect(turn).toMatchObject({ reasoning: "medium", modelFamily: "6.2", compaction: true });
+    return "Fresh checkpoint";
+  };
   const events: AdapterEvent[] = [];
   let pending: Promise<void> | undefined;
   try {
@@ -1497,6 +1502,7 @@ test.each([false, true])("configured fresh compaction waits for cleanup and pres
     releaseSource();
     await pending;
     expect(starts).toBe(1);
+    expect(compact.options.reasoning).toBe("high");
     expect(chatGptTurnSessions.find(sourceKey)).toBe(committed ? source : undefined);
     expect(events.at(-1)).toMatchObject({ type: "done", endTurn: true });
   } finally {

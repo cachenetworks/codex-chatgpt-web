@@ -52,6 +52,23 @@ export function estimateChatGptWebInputTokens(
   return estimateCompiledChatGptWebInputTokens(compiled, parsed.modelId, options.multipartTransactionId);
 }
 
+/** A single Codex request can emit several tool rounds with the same canonical input. */
+export function createChatGptWebUsageEstimator(
+  capabilities: ChatGptWebCapabilities,
+  biggerContext: boolean,
+  options: CompileChatGptWebPromptOptions,
+): (parsed: CodexParsedRequest, evidence: ChatGptWebRoundEvidence) => CodexUsage {
+  const inputCounts = new WeakMap<CodexParsedRequest, number>();
+  return (parsed, evidence) => {
+    let inputTokens = inputCounts.get(parsed);
+    if (inputTokens === undefined) {
+      inputTokens = estimateChatGptWebInputTokens(parsed, capabilities, options, biggerContext);
+      inputCounts.set(parsed, inputTokens);
+    }
+    return usageForRound(parsed.modelId, evidence, inputTokens);
+  };
+}
+
 /** Prefer the smallest transport that carries the complete request through browser preflight. */
 export function compileBiggerContextPrompt(
   parsed: CodexParsedRequest, capabilities: ChatGptWebCapabilities, turnToken?: string,
@@ -114,7 +131,11 @@ export function estimateChatGptWebUsage(
     ...(experimentalBiggerContext ? { captureLunaCheckpoint: false } : {}),
     experimentalSkillAttachments,
   }, experimentalBiggerContext);
-  const outputTokens = conservativeTextTokens(roundEvidenceText(evidence), parsed.modelId);
+  return usageForRound(parsed.modelId, evidence, inputTokens);
+}
+
+function usageForRound(modelId: string, evidence: ChatGptWebRoundEvidence, inputTokens: number): CodexUsage {
+  const outputTokens = conservativeTextTokens(roundEvidenceText(evidence), modelId);
   return {
     inputTokens,
     outputTokens,

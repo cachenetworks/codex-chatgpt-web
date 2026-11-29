@@ -5,6 +5,7 @@ import {
   decodeCompactionSummary,
 } from "./responses/compaction";
 import { BRIDGE_REASONING_PREFIX } from "./responses/reasoning-envelope";
+import { expandPreviousResponseInput } from "./responses/state";
 import { fetchNativeCodex } from "./native-network";
 
 const CODEX_BACKEND = "https://chatgpt.com/backend-api/codex";
@@ -90,13 +91,15 @@ function isBridgeCompactionItem(value: unknown): value is BridgeCompactionItem {
  * that the history crossed providers, send the complete item content without provider-local ids.
  */
 export function scrubBridgeArtifactsForNative(value: unknown): { value: unknown; changed: boolean } {
-  if (!isObject(value)
-    || !Array.isArray(value.input)
-    || !value.input.some(item => isBridgeReasoningItem(item) || isBridgeCompactionItem(item))) {
+  const expanded = expandPreviousResponseInput(value);
+  if (!isObject(expanded)
+    || !Array.isArray(expanded.input)
+    || (expanded === value
+      && !expanded.input.some(item => isBridgeReasoningItem(item) || isBridgeCompactionItem(item)))) {
     return { value, changed: false };
   }
 
-  const input = value.input.flatMap(item => {
+  const input = expanded.input.flatMap(item => {
     if (!isObject(item)) return [item];
     const clean = { ...item };
     delete clean.id;
@@ -123,7 +126,7 @@ export function scrubBridgeArtifactsForNative(value: unknown): { value: unknown;
     const hasNativeEncryptedContent = typeof clean.encrypted_content === "string";
     return hasSummary || hasContent || hasNativeEncryptedContent ? [clean] : [];
   });
-  const clean: JsonObject = { ...value, input };
+  const clean: JsonObject = { ...expanded, input };
   delete clean.previous_response_id;
   return { value: clean, changed: true };
 }

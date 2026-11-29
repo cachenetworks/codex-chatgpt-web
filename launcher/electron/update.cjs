@@ -5,7 +5,7 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const { pipeline } = require("node:stream/promises");
 
-const REPOSITORY = "miuuyy/codex-chatgpt-web";
+const REPOSITORY = "cachenetworks/codex-chatgpt-web";
 const RELEASE_API_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
 const USER_AGENT = "codex-web-gpt-launcher-updater";
 const MAX_REDIRECTS = 5;
@@ -370,11 +370,13 @@ function createUpdateController({
       const release = await deps.fetchRelease();
       // GitHub's /releases/latest already excludes these, including for older launchers.
       if (release?.draft === true || release?.prerelease === true) {
+        failedChecks = 0;
         candidate = null;
         return transition({ status: "up-to-date" });
       }
       const version = releaseVersion(release?.tag_name);
       if (compareVersions(version, currentVersion) <= 0) {
+        failedChecks = 0;
         candidate = null;
         return transition({ status: "up-to-date" });
       }
@@ -392,6 +394,7 @@ function createUpdateController({
         assetUrl: validateReleaseAssetUrl(asset.browser_download_url, version, assetName),
         checksumsUrl: validateReleaseAssetUrl(checksums.browser_download_url, version, "checksums.txt"),
       };
+      failedChecks = 0;
       logger?.info("launcher.update_available", { currentVersion, version, platform, arch });
       return transition({ status: "available", version });
     } catch (error) {

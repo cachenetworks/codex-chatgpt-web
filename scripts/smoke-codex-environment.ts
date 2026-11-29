@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { bridgeToResponsesSSE } from "../src/bridge";
 import { defaultConfig } from "../src/config";
@@ -9,12 +9,12 @@ import { augmentNativeModelCatalog } from "../src/model-catalog";
 import { parseRequest } from "../src/responses/parser";
 import { ChatGptThreadEnvironmentStore } from "../src/adapters/chatgpt-web/thread-environment";
 import type { AdapterEvent } from "../src/types";
+import { smokeCodexExecutable } from "./smoke-codex-executable";
 
 // Exercise the native ChatGPT-authenticated wire shape. A custom/API-key provider strips item
 // provenance and takes a different recovery path, hiding the same-turn steering regression.
 // Model responses and credentials are fixtures; no real account or browser is used.
-const codex = resolve(process.argv[2] ?? "/Applications/ChatGPT.app/Contents/Resources/codex");
-if (!existsSync(codex)) throw new Error(`Codex executable is missing: ${codex}`);
+const codex = smokeCodexExecutable(process.argv[2]);
 const bundled = spawnSync(codex, ["debug", "models", "--bundled"], { encoding: "utf8", timeout: 15_000 });
 if (bundled.status !== 0) throw new Error(`Could not read bundled models: ${bundled.stderr}`);
 
@@ -98,9 +98,10 @@ async function* answer(text: string): AsyncGenerator<AdapterEvent> {
 
 async function* initialChild(): AsyncGenerator<AdapterEvent> {
   yield { type: "text_delta", text: "INITIAL_CHILD_PROGRESS", phase: "commentary" };
-  const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+  const windows = process.platform === "win32";
+  const quote = (value: string): string => `'${value.replaceAll("'", windows ? "''" : "'\\''")}'`;
   yield* tool("exec_command", {
-    cmd: [process.execPath, childToolScript, childToolStarted, childToolRelease].map(quote).join(" "),
+    cmd: (windows ? "& " : "") + [process.execPath, childToolScript, childToolStarted, childToolRelease].map(quote).join(" "),
     login: false, yield_time_ms: 10_000,
   });
 }

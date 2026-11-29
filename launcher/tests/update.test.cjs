@@ -63,7 +63,7 @@ test("unsupported Linux launches reject updates before downloading or changing s
             tag_name: "v1.2.0",
             assets: ["codex-web-gpt-1.2.0-linux-x64.AppImage", "checksums.txt"].map(name => ({
               name,
-              browser_download_url: `https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/${name}`,
+              browser_download_url: `https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/${name}`,
             })),
           }),
           downloadText: async () => { calls.push("checksums"); throw new Error("Unexpected download"); },
@@ -105,11 +105,11 @@ test("checksums and release URLs bind the exact expected asset", () => {
   assert.throws(() => expectedChecksum(`${hash}  other.zip\n`, "launcher.zip"), /no entry/);
   assert.equal(
     validateReleaseAssetUrl(
-      "https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/launcher.zip",
+      "https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/launcher.zip",
       "1.2.0",
       "launcher.zip",
     ),
-    "https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/launcher.zip",
+    "https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/launcher.zip",
   );
   assert.throws(
     () => validateReleaseAssetUrl("https://example.com/launcher.zip", "1.2.0", "launcher.zip"),
@@ -145,11 +145,11 @@ test("startup check runs once and exposes only a newer complete release", async 
           assets: [
             {
               name: "codex-web-gpt-1.2.0-linux-x64.AppImage",
-              browser_download_url: "https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/codex-web-gpt-1.2.0-linux-x64.AppImage",
+              browser_download_url: "https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/codex-web-gpt-1.2.0-linux-x64.AppImage",
             },
             {
               name: "checksums.txt",
-              browser_download_url: "https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/checksums.txt",
+              browser_download_url: "https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/checksums.txt",
             },
           ],
         };
@@ -167,7 +167,7 @@ test("a failed startup check is retried on a bounded schedule; a successful one 
     tag_name: "v1.2.0",
     assets: ["codex-web-gpt-1.2.0-linux-x64.AppImage", "checksums.txt"].map(name => ({
       name,
-      browser_download_url: `https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/${name}`,
+      browser_download_url: `https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/${name}`,
     })),
   };
   const controllerFor = (retryDelaysMs, fetchRelease, logged = []) => createUpdateController({
@@ -183,6 +183,13 @@ test("a failed startup check is retried on a bounded schedule; a successful one 
     dependencies: { fetchRelease },
   });
   const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+  const waitForCalls = async (count, expected) => {
+    const deadline = Date.now() + 2_000;
+    while (count() < expected && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(count(), expected);
+  };
 
   let calls = 0;
   const logged = [];
@@ -194,7 +201,7 @@ test("a failed startup check is retried on a bounded schedule; a successful one 
     return release;
   }, logged);
   assert.equal((await recovering.checkOnce()).status, "error");
-  await settle();
+  await waitForCalls(() => calls, 3);
   assert.deepEqual(recovering.getState(), { status: "available", version: "1.2.0" });
   assert.equal(calls, 3);
   assert.deepEqual(logged.map(entry => entry.detail.retryInMs), [5, 5]);
@@ -207,7 +214,7 @@ test("a failed startup check is retried on a bounded schedule; a successful one 
     throw new Error("offline");
   });
   await exhausted.checkOnce();
-  await settle();
+  await waitForCalls(() => failures, 2);
   assert.deepEqual(exhausted.getState(), { status: "error", message: "offline" });
   assert.equal(failures, 2);
   assert.equal((await exhausted.checkOnce()).status, "error");
@@ -224,7 +231,7 @@ test("preview and draft releases stay hidden until promoted, regardless of the v
             tag_name: `v${tag}`, ...flags,
             assets: [`codex-web-gpt-${tag}-linux-x64.AppImage`, "checksums.txt"].map(name => ({
               name,
-              browser_download_url: `https://github.com/miuuyy/codex-chatgpt-web/releases/download/v${tag}/${name}`,
+              browser_download_url: `https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v${tag}/${name}`,
             })),
           }),
         },
@@ -269,11 +276,11 @@ for (const arch of ["x64", "arm64"]) {
             assets: [
               {
                 name: `codex-web-gpt-1.2.0-linux-${arch}.AppImage`,
-                browser_download_url: `https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/codex-web-gpt-1.2.0-linux-${arch}.AppImage`,
+                browser_download_url: `https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/codex-web-gpt-1.2.0-linux-${arch}.AppImage`,
               },
               {
                 name: "checksums.txt",
-                browser_download_url: "https://github.com/miuuyy/codex-chatgpt-web/releases/download/v1.2.0/checksums.txt",
+                browser_download_url: "https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v1.2.0/checksums.txt",
               },
             ],
           }),
@@ -473,7 +480,7 @@ test("update asset streaming preserves bytes and refuses to overwrite a file", a
 
 test("GitHub rate-limit errors retain only bounded reset headers", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
-  const url = "https://api.github.com/repos/miuuyy/codex-chatgpt-web/releases/latest";
+  const url = "https://api.github.com/repos/cachenetworks/codex-chatgpt-web/releases/latest";
   for (const [status, headers, retryAt] of [
     [403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1200" }, 1_201_000],
     [429, { "retry-after": ["30"] }, 1_031_000],
@@ -524,7 +531,7 @@ test("update checks wait for GitHub reset and manual rechecks do not duplicate o
   assert.equal(first, second);
   assert.equal(calls, 3);
   finish({ tag_name: "v6.1.17", assets: ["codex-web-gpt-6.1.17-mac-arm64.zip", "checksums.txt"].map(name => ({
-    name, browser_download_url: `https://github.com/miuuyy/codex-chatgpt-web/releases/download/v6.1.17/${name}`,
+    name, browser_download_url: `https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.1.17/${name}`,
   })) });
   await first;
   assert.deepEqual(controller.getState(), { status: "available", version: "6.1.17" });

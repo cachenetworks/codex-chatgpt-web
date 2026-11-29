@@ -1,6 +1,35 @@
 import { expect, spyOn, test } from "bun:test";
 import { forwardNativeCodexRequest } from "../src/native-passthrough";
 import { SUMMARY_PREFIX } from "../src/responses/compaction";
+import { rememberResponseState } from "../src/responses/state";
+
+test("switches to a native model from a Web response referenced by ID", async () => {
+  const previousId = `resp_${crypto.randomUUID()}`;
+  const earlier = { type: "message", role: "user", content: "Start here" };
+  rememberResponseState({ input: [earlier] }, {
+    id: previousId,
+    output: [{
+      type: "message", id: "msg_web", role: "assistant",
+      content: [{ type: "output_text", text: "Still here" }],
+    }],
+  });
+  const next = { type: "message", role: "user", content: "Continue on native" };
+  const body = { model: "gpt-5.6-sol", previous_response_id: previousId, input: [next] };
+  const request = new Request("http://localhost/v1/responses", {
+    method: "POST",
+    headers: { authorization: "Bearer fixture-token" },
+    body: JSON.stringify(body),
+  });
+  await forwardNativeCodexRequest(request, "responses", async upstream => {
+    expect(await upstream.json()).toEqual({
+      model: body.model,
+      input: [earlier, {
+        type: "message", role: "assistant", content: [{ type: "output_text", text: "Still here" }],
+      }, next],
+    });
+    return Response.json({});
+  }, body);
+});
 
 test("forwards native Codex requests verbatim to the official backend", async () => {
   const originalBody = Bun.zstdCompressSync(Buffer.from('{"model":"gpt-5.6-sol","stream":true}'));

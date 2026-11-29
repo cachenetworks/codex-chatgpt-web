@@ -23,6 +23,7 @@ import {
 import { formatDoctorReport, runDoctor } from "./doctor";
 import { runChatGptMcpMain } from "./adapters/chatgpt-web/mcp-main";
 import { runCommand } from "./process";
+import { configureRobloxStudio } from "./roblox-studio";
 import { startServer } from "./server";
 import { assertServiceIdle, cancelActiveTurns, getServiceStatus, installService, interruptActiveTurn, restartService, startService, stopService, uninstallService } from "./service";
 import { existingFullSetupCredentials, preflightSetup, setup, type SetupOptions } from "./setup";
@@ -42,6 +43,7 @@ Usage:
   codex-chatgpt-web doctor [--json]
   codex-chatgpt-web route <status|connect|disconnect>
   codex-chatgpt-web subagents <status|compatibility-v1|native>
+  codex-chatgpt-web roblox <status|connect>
   codex-chatgpt-web browser check
   codex-chatgpt-web dev launcher
   codex-chatgpt-web dev status [--json]
@@ -596,6 +598,17 @@ async function main(): Promise<void> {
   else if (command === "doctor" || command === "status") await doctorCommand(args);
   else if (command === "route") await routeCommand(args);
   else if (command === "subagents") await subagentsCommand(args);
+  else if (command === "roblox") {
+    const action = args.shift() ?? "status";
+    assertNoArgs(args);
+    if (action !== "status" && action !== "connect") throw new Error("Roblox action must be status or connect");
+    const result = configureRobloxStudio(action);
+    stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    if (result.changed) process.stderr.write("Fully restart Codex to load Roblox Studio tools.\n");
+    if (action === "connect" && !result.enabled) {
+      throw new Error("Roblox_Studio is registered but disabled. Enable it in Codex MCP settings.");
+    }
+  }
   else if (command === "browser") {
     const action = args.shift();
     assertNoArgs(args);

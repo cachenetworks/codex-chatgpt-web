@@ -54,6 +54,7 @@ export interface CompileChatGptWebPromptOptions {
   appName?: string;
   captureLunaCheckpoint?: boolean;
   experimentalSkillAttachments?: boolean;
+  omitImages?: boolean;
   experimentalMultipartParts?: ChatGptWebMultipartPartCount;
   /** Browser-selected transaction identity, including its exact encoded token cost. */
   multipartTransactionId?: string;
@@ -213,6 +214,7 @@ export function chatGptPromptJsonBytes(text: string): number {
 
 const DROPPED_IMAGE_NOTE =
   `[older image not attached: ChatGPT accepts at most ${CHATGPT_MAX_INPUT_IMAGES} per message]`;
+export const OMITTED_IMAGE_NOTE = "[Image omitted because Web image uploads are disabled.]";
 
 /**
  * A fresh compaction epoch receives the complete canonical context, so every still-relevant image
@@ -224,6 +226,7 @@ const DROPPED_IMAGE_NOTE =
 interface ImageBudget {
   seen: number;
   dropped: number;
+  omitImages?: boolean;
 }
 
 function inputContent(
@@ -240,6 +243,7 @@ function inputContent(
   }
   return semantic.map(part => {
     if (part.type === "text") return { type: "text", text: part.text };
+    if (budget.omitImages) return { type: "text", text: OMITTED_IMAGE_NOTE };
     budget.seen += 1;
     if (budget.seen <= budget.dropped) return { type: "text", text: DROPPED_IMAGE_NOTE };
     const ref = `codex-input-image-${images.length + 1}`;
@@ -671,7 +675,8 @@ export function compileChatGptWebPrompt(
     const images: ChatGptWebPromptImage[] = [];
     const budget: ImageBudget = {
       seen: 0,
-      dropped: Math.max(0, countChatGptContextImages(sourceMessages) - CHATGPT_MAX_INPUT_IMAGES),
+      dropped: options?.omitImages ? 0 : Math.max(0, countChatGptContextImages(sourceMessages) - CHATGPT_MAX_INPUT_IMAGES),
+      omitImages: options?.omitImages,
     };
     const skillFiles: ChatGptSkillFile[] = [];
     const messages = sourceMessages.map(message => {

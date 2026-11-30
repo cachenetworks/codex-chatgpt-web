@@ -714,6 +714,32 @@ test("fresh-conversation snapshot uses runtime configuration and mode switching 
   assert.equal((await snapshot()).state.biggerContextAvailable, true);
 });
 
+test("the launcher persists the Web image upload switch without a runtime restart", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const coreHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-image-preference-"));
+  try {
+    let handler;
+    const channel = 'handle("launcher:disable-image-uploads",';
+    vm.runInNewContext(electronMain.slice(electronMain.indexOf(channel),
+      electronMain.indexOf('handle("launcher:sidebar-state",')), {
+      handle: (_name, callback) => { handler = callback; },
+      path, fs, CORE_HOME: coreHome, process: { env: { CODEX_CHATGPT_WEB_DISABLE_IMAGE_UPLOADS: "1" } },
+      writePrivateFileAtomic: require("../electron/atomic-file.cjs").writePrivateFileAtomic,
+    });
+    assert.equal(handler(null), true);
+    assert.equal(handler(null, false), false);
+    assert.equal(handler(null), false);
+    assert.equal(handler(null, true), true);
+    assert.equal(fs.readFileSync(path.join(coreHome, "disable-image-uploads"), "utf8"), "1\n");
+    assert.throws(() => handler(null, "true"), /must be a boolean/);
+  } finally {
+    fs.rmSync(coreHome, { recursive: true, force: true });
+  }
+});
+
 test("changing Bigger Context retires ready automatic chats before a previous mode can reuse them", () => {
   const vm = require("node:vm");
   const state = { experimentalBiggerContext: false, experimentalFreshConversationPerTurn: false, useTemporaryChats: false,

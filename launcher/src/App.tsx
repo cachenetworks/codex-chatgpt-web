@@ -1689,6 +1689,10 @@ function SettingsSurface({
 }) {
   const [doctor, setDoctor] = useState<DoctorReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [imageUploadsDisabled, setImageUploadsDisabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    void api?.disableImageUploads().then(setImageUploadsDisabled).catch(cause => setError(messageOf(cause)));
+  }, [setError]);
   const [turnsCancelled, setTurnsCancelled] = useState(false);
   const [integrationRemoved, setIntegrationRemoved] = useState(false);
   const [confirmBrowserReset, setConfirmBrowserReset] = useState(false);
@@ -1967,6 +1971,15 @@ function SettingsSurface({
             checked={snapshot.state.useTemporaryChats}
             disabled={busy || snapshot.state.coreSetupComplete !== true}
             onChange={(checked) => void setTemporaryChats(checked)}
+          />
+        </SettingRow>
+        <SettingRow body={copy.disableImageUploadsBody} label={copy.disableImageUploads}>
+          <Switch
+            checked={imageUploadsDisabled === true}
+            disabled={imageUploadsDisabled === null || busy}
+            onChange={(checked) => void api!.disableImageUploads(checked)
+              .then(setImageUploadsDisabled)
+              .catch(cause => setError(messageOf(cause)))}
           />
         </SettingRow>
         <SettingRow

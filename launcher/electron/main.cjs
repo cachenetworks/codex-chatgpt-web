@@ -4,6 +4,7 @@ const languages = require("./languages.json");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { writePrivateFileAtomic } = require("./atomic-file.cjs");
 const { spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const {
@@ -1056,6 +1057,20 @@ function registerIpc({ logger, stateStore }) {
     const ordinary = key === "keepRunningOnClose" || key === "showBrowserDuringTurns";
     if (!ordinary) throw new Error("Unknown preference");
     return stateStore.update({ [key]: value === true });
+  });
+  handle("launcher:disable-image-uploads", (_event, disabled) => {
+    const settingPath = path.join(CORE_HOME, "disable-image-uploads");
+    if (disabled !== undefined) {
+      if (typeof disabled !== "boolean") throw new Error("Image upload preference must be a boolean");
+      writePrivateFileAtomic(settingPath, disabled ? "1\n" : "0\n");
+      return disabled;
+    }
+    try {
+      return fs.readFileSync(settingPath, "utf8").trim() === "1";
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return process.env.CODEX_CHATGPT_WEB_DISABLE_IMAGE_UPLOADS === "1";
+    }
   });
   handle("launcher:sidebar-state", (_event, value) => stateStore.update(validateSidebarState(value)));
   handle("launcher:logs", (_event, limit) => logger.recent(limit));

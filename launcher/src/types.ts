@@ -182,6 +182,7 @@ export interface LauncherApi {
   setComposerPredictions(enabled: boolean): Promise<LauncherState>;
   setSkillAttachments(enabled: boolean): Promise<LauncherState>;
   setAutoApproveToolCalls(enabled: boolean): Promise<LauncherState>;
+  disableImageUploads(disabled?: boolean): Promise<boolean>;
   setFreshConversationPerTurn(enabled: boolean): Promise<LauncherState>;
   setTemporaryChats(enabled: boolean): Promise<LauncherState>;
   setZeroRiskPro(enabled: boolean): Promise<LauncherState>;

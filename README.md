@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.4/codex-web-gpt-6.2.4-win-x64.exe"><img src="assets/readme/download-windows.svg" width="224" height="64" alt="Windows · x64"></a>&nbsp;
-  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.4/codex-web-gpt-6.2.4-mac-arm64.dmg"><img src="assets/readme/download-macos.svg" width="224" height="64" alt="macOS · Apple silicon"></a>&nbsp;
-  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.4/codex-web-gpt-6.2.4-linux-x64.AppImage"><img src="assets/readme/download-linux.svg" width="224" height="64" alt="Linux · x64"></a>
+  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.5/codex-web-gpt-6.2.5-win-x64.exe"><img src="assets/readme/download-windows.svg" width="224" height="64" alt="Windows · x64"></a>&nbsp;
+  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.5/codex-web-gpt-6.2.5-mac-arm64.dmg"><img src="assets/readme/download-macos.svg" width="224" height="64" alt="macOS · Apple silicon"></a>&nbsp;
+  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.5/codex-web-gpt-6.2.5-linux-x64.AppImage"><img src="assets/readme/download-linux.svg" width="224" height="64" alt="Linux · x64"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.4/codex-web-gpt-6.2.4-mac-x64.dmg">macOS Intel</a> · <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/latest">All releases</a>
+  <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/download/v6.2.5/codex-web-gpt-6.2.5-mac-x64.dmg">macOS Intel</a> · <a href="https://github.com/cachenetworks/codex-chatgpt-web/releases/latest">All releases</a>
 </p>
 
 <p align="center">
@@ -128,6 +128,10 @@ history. Turn it off to use ordinary saved chats or if your connector is unavail
 ChatGPT memory and custom instructions may apply in either mode. **New browser chat for each turn**
 separately controls conversation reuse. An explicit choice to disable Temporary Chat is preserved when updating.
 Set `CODEX_CHATGPT_WEB_BROWSER_DIAGNOSTICS=1` only when every browser checkpoint needs a screenshot.
+Turn on **Disable Web image uploads** in Launcher Settings to skip screenshot and photo
+attachments on new Web turns. The model sees an omission notice and any accompanying text. This
+also applies to image blocks returned by local Codex tools. For CLI use,
+`CODEX_CHATGPT_WEB_DISABLE_IMAGE_UPLOADS=1` sets the default when the launcher has no saved choice.
 
 New installs use **Compatibility V1** for cross-backend subagents. **Native** preserves Codex's own
 feature settings and enables plaintext Web-to-Web V2 delegation. Restart Codex and start a new task

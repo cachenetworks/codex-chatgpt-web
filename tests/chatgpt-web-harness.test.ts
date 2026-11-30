@@ -1846,6 +1846,11 @@ describe("ChatGPT outer-native harness v4", () => {
     const compiled = compileChatGptWebPrompt(request, toolCapabilities, "turn_123456789012345678901234");
     expect(compiled.text).not.toContain(imageUrl);
     expect(compiled.text).toContain('"attachment_ref":"codex-input-image-1"');
+    const textOnly = compileChatGptWebPrompt(request, toolCapabilities, "turn_123456789012345678901234", { omitImages: true });
+    expect(textOnly.images).toEqual([]);
+    expect(textOnly.text).toContain("Inspect this image");
+    expect(textOnly.text).toContain("Image omitted because Web image uploads are disabled");
+    expect(textOnly.text).not.toContain(imageUrl);
     expect(compiled.text).toContain('"version":3');
     expect(compiled.text).toContain("use the selected plugin's tools directly according to their declared descriptions and schemas");
     expect(compiled.text).toContain("Use actual results from the selected plugin as evidence");

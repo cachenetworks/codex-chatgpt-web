@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isChatGptWebZeroRiskBackendModel } from "../../chatgpt-web-models";
-import { defaultBrokerEndpoint, expandUserPath, resolveBrokerEndpoint } from "../../config";
+import { defaultBrokerEndpoint, expandUserPath, getConfigDir, resolveBrokerEndpoint } from "../../config";
 import {
   cancelLauncherManualTurn,
   endLauncherManualTurn,
@@ -24,7 +25,7 @@ import { ChatGptWebAdapterError, chatGptToolTimeoutError } from "./adapter-error
 import { ChatGptBrowserWorker, chatGptSuspensionClock, remainingStageBudgetMs } from "./browser-worker";
 import { extractChatGptTurnEnvironment, extractChatGptTurnIdentity, priorChatGptAbortedTurnIds } from "./environment";
 import { CHATGPT_WEB_LUNA_MODEL_ID, resolveChatGptWebModelMode, type ChatGptWebCapabilities } from "./model";
-import { chatGptReadOnlyContextWarning, compileChatGptWebPrompt } from "./prompt";
+import { chatGptReadOnlyContextWarning, compileChatGptWebPrompt, OMITTED_IMAGE_NOTE } from "./prompt";
 import { createChatGptStructuredOutputValidator } from "./output-validation";
 import { chatGptWebTurnRetryPolicy } from "./retry-policy";
 import { TurnBroker, type BrokerToolRequest, type BrokerToolResult, type TurnBrokerOwner } from "./turn-broker";
@@ -230,18 +231,19 @@ function structuredContent(text: string): unknown | undefined {
   }
 }
 
-function brokerContent(content: string | CodexContentPart[]): unknown[] {
+function brokerContent(content: string | CodexContentPart[], omitImages: boolean): unknown[] {
   if (typeof content === "string") return [{ type: "text", text: content }];
   return content.map(part => {
     if (part.type === "text") return { type: "text", text: part.text };
+    if (omitImages) return { type: "text", text: OMITTED_IMAGE_NOTE };
     const parsed = parseDataUrl(part.imageUrl);
     if (parsed) return { type: "image", data: parsed.base64, mimeType: parsed.mediaType };
     return { type: "resource_link", uri: part.imageUrl, name: "Codex tool image", mimeType: "image/*" };
   });
 }
 
-function brokerResult(message: CodexToolResultMessage): BrokerToolResult {
-  const content = brokerContent(message.content);
+function brokerResult(message: CodexToolResultMessage, omitImages: boolean): BrokerToolResult {
+  const content = brokerContent(message.content, omitImages);
   const text = typeof message.content === "string"
     ? message.content
     : message.content.filter(part => part.type === "text").map(part => part.text).join("\n");
@@ -371,6 +373,12 @@ export function createChatGptWebAdapter(
     zeroRiskManualControl?: ChatGptZeroRiskManualControl;
   } = {},
 ): ProviderAdapter {
+  let omitImages = process.env.CODEX_CHATGPT_WEB_DISABLE_IMAGE_UPLOADS === "1";
+  try {
+    omitImages = readFileSync(resolve(getConfigDir(), "disable-image-uploads"), "utf8").trim() === "1";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   const worker = ChatGptBrowserWorker.forProvider(provider);
   const broker = dependencies.broker ?? TurnBroker.forSocket(brokerSocketPath(provider));
   const zeroRiskManualControl = dependencies.zeroRiskManualControl ?? launcherZeroRiskManualControl;
@@ -488,7 +496,7 @@ export function createChatGptWebAdapter(
     const preparePrompt = (input: CodexParsedRequest, transactionId?: string, turnToken?: string) => {
       const compile = experimentalBiggerContext ? compileBiggerContextPrompt : compileChatGptWebPrompt;
       return compile(input, turnCapabilities, turnToken, {
-        appName: worker.appName, includeContextTokenBreakdown: true, captureLunaCheckpoint, experimentalSkillAttachments,
+        appName: worker.appName, includeContextTokenBreakdown: true, captureLunaCheckpoint, experimentalSkillAttachments, omitImages,
         multipartTransactionId: transactionId,
       });
     };
@@ -590,14 +598,14 @@ export function createChatGptWebAdapter(
             checkpointInput.parsed,
             turnCapabilities,
             activeToken,
-            { manualControl: true, appName: provider.chatgptWeb?.appName },
+            { manualControl: true, appName: provider.chatgptWeb?.appName, omitImages },
           );
           const resumeCompiled = resumeInput
             ? compileChatGptWebPrompt(
               resumeInput,
               turnCapabilities,
               activeToken,
-              { manualControl: true, appName: provider.chatgptWeb?.appName },
+              { manualControl: true, appName: provider.chatgptWeb?.appName, omitImages },
             )
             : undefined;
           for (const candidate of [compiled, resumeCompiled]) {
@@ -898,6 +906,7 @@ export function createChatGptWebAdapter(
           appName: provider.chatgptWeb?.appName,
           ...(experimentalBiggerContext ? { captureLunaCheckpoint: false } : {}),
           experimentalSkillAttachments,
+          omitImages,
         });
         const mode = manualRequest
           ? { localTools: true }
@@ -1370,7 +1379,7 @@ export function createChatGptWebAdapter(
                   throw new Error(`Codex returned ${results.length} of ${outstanding.length} results for a parallel ChatGPT tool batch`);
                 }
                 for (const message of results) {
-                  await broker.completeTool(turnToken, message.toolCallId, brokerResult(message));
+                  await broker.completeTool(turnToken, message.toolCallId, brokerResult(message, omitImages));
                   session.runtime.externalProgress.recordToolResult();
                   session.runtime.trace.recordProgress();
                   session.markResultDelivered(message.toolCallId);

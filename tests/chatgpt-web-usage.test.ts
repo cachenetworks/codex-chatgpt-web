@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { estimateChatGptWebInputTokens, estimateChatGptWebUsage, compileBiggerContextPrompt } from "../src/adapters/chatgpt-web/usage";
-import { compileChatGptWebPrompt } from "../src/adapters/chatgpt-web/prompt";
+import { CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET, chatGptPromptJsonBytes, compileChatGptWebPrompt } from "../src/adapters/chatgpt-web/prompt";
 import { compiledChatGptWebMessages, estimateChatGptWebImageTokens, estimateCompiledChatGptWebInputTokens } from "../src/adapters/chatgpt-web/input-tokens";
 import { assertChatGptWebMultipartInputWithinLimits, checkChatGptWebTransport, resolveChatGptWebMultipartStagingMode } from "../src/adapters/chatgpt-web/transport-budget";
 import { estimateTokens } from "../src/lib/token-estimate";
@@ -110,6 +110,8 @@ test("Bigger Context compaction preserves a whole record above the inline JSON b
   const compiled = compileBiggerContextPrompt(parsed, capabilities);
   expect(compiled.multipart?.parts.length).toBe(2);
   expect(compiled.trimmedCompactionMessages).toBeUndefined();
+  expect(chatGptPromptJsonBytes(compiledChatGptWebMessages(compiled).at(-1)!))
+    .toBeLessThanOrEqual(CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET);
   expect(compiled.multipart!.parts.flatMap(part => JSON.parse(part).records).map(record => record.message.content))
     .toEqual([parsed.context.messages[0]!.content]);
 });
@@ -131,6 +133,18 @@ test("compaction keeps text around embedded image bytes without staging an overs
   expect(compiled.text).not.toContain("data:image/");
   expect(compiled.trimmedCompactionMessages).toBeUndefined();
   expect(parsed.context.messages[1]).toMatchObject({ content: `Before ${uri} after` });
+});
+
+test("multipart compaction moves large history records out of its final Send", () => {
+  const parsed = request("x".repeat(125_000));
+  parsed._compactionRequest = true;
+  parsed.context.messages.push({ role: "user", content: "y".repeat(125_000), timestamp: 2 });
+  const compiled = compileBiggerContextPrompt(parsed, capabilities);
+  expect(compiled.multipart?.parts.length).toBe(2);
+  expect(chatGptPromptJsonBytes(compiledChatGptWebMessages(compiled).at(-1)!))
+    .toBeLessThanOrEqual(CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET);
+  expect(compiled.multipart!.parts.flatMap(part => JSON.parse(part).records).map(record => record.message.content))
+    .toEqual(parsed.context.messages.map(message => message.content));
 });
 
 test("the same GPT-6 history uses two messages on Plus and fits inline on Pro", () => {
@@ -178,7 +192,7 @@ test("GPT-6 compaction respects the selected account and effort", () => {
   expect(compileBiggerContextPrompt(parsed, capabilities).multipart).toBeUndefined();
 });
 
-test("Plus history is rebalanced into smaller Instant uploads and a larger selected-mode final message", () => {
+test("Plus history uses Instant stages where possible and keeps the final compaction Send within its byte budget", () => {
   const plus = { ...capabilities, proAvailable: false, extraHighAvailable: false };
   const parsed = request("");
   parsed.context.messages = Array.from({ length: 60 }, (_, index) => ({
@@ -192,12 +206,17 @@ test("Plus history is rebalanced into smaller Instant uploads and a larger selec
     expect(compiled.trimmedCompactionMessages).toBeUndefined();
     const messages = compiledChatGptWebMessages(compiled);
     const stagingTokens = messages.slice(0, -1).map(text => estimateTokens(text));
-    const stagingBudget = resolveChatGptWebStagingTokenBudget("gpt-5.6-sol", "low", plus);
+    const stagingEffort = compaction ? "medium" : "low";
+    const stagingBudget = resolveChatGptWebStagingTokenBudget("gpt-5.6-sol", stagingEffort, plus);
     expect(Math.max(...stagingTokens)).toBeLessThanOrEqual(stagingBudget);
     expect(resolveChatGptWebMultipartStagingMode("gpt-5.6-sol", plus,
-      Math.max(...stagingTokens), Math.max(...messages.slice(0, -1).map(text => text.length))).effort).toBe("low");
+      Math.max(...stagingTokens), Math.max(...messages.slice(0, -1).map(text => text.length))).effort).toBe(stagingEffort);
     const finalTokens = estimateTokens(messages.at(-1)!);
-    expect(finalTokens).toBeGreaterThan(Math.max(...stagingTokens));
+    if (compaction) {
+      expect(chatGptPromptJsonBytes(messages.at(-1)!)).toBeLessThanOrEqual(CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET);
+    } else {
+      expect(finalTokens).toBeGreaterThan(Math.max(...stagingTokens));
+    }
     expect(finalTokens).toBeLessThanOrEqual(resolveChatGptWebMessageTokenBudget("gpt-5.6-sol", "high", plus));
   }
 }, 30_000);

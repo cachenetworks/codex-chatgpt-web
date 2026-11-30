@@ -369,6 +369,7 @@ type MultipartContextRecord =
 interface MultipartRecordWeight {
   tokens: number;
   chars: number;
+  bytes?: number;
 }
 
 function serializeMultipartContext(value: unknown): string {
@@ -384,7 +385,7 @@ function serializeMultipartContext(value: unknown): string {
 
 function multipartRecordWeight(record: MultipartContextRecord): MultipartRecordWeight {
   const text = serializeMultipartContext(record);
-  return { tokens: estimateTokens(text) + 1, chars: text.length + 1 };
+  return { tokens: estimateTokens(text) + 1, chars: text.length + 1, bytes: chatGptPromptJsonBytes(text) - 1 };
 }
 
 function contextTokenBreakdown(
@@ -413,28 +414,33 @@ function partitionMultipartRecordWeights(
 ): number[] {
   // A fixed-point fraction of each part's own remaining budget. One step is less than one token.
   const scale = 1_000_000;
-  const load = (part: number, tokens: number, chars: number): number => Math.max(
+  const load = (part: number, tokens: number, chars: number, bytes: number): number => Math.max(
     Math.ceil(tokens * scale / budgets[part]!.tokens),
     Math.ceil(chars * scale / budgets[part]!.chars),
+    Math.ceil(bytes * scale / (budgets[part]!.bytes ?? Infinity)),
   );
   let lower = 0;
   let totalTokens = 0;
   let totalChars = 0;
+  let totalBytes = 0;
   for (const weight of weights) {
     totalTokens += weight.tokens;
     totalChars += weight.chars;
+    totalBytes += weight.bytes ?? 0;
   }
-  let upper = load(0, totalTokens, totalChars);
+  let upper = load(0, totalTokens, totalChars, totalBytes);
   const boundaries = (capacity: number): number[] => {
     let offset = 0;
     return budgets.map((_budget, part) => {
       let tokens = 0;
       let chars = 0;
+      let bytes = 0;
       while (offset < weights.length) {
         const weight = weights[offset]!;
-        if (load(part, tokens + weight.tokens, chars + weight.chars) > capacity) break;
+        if (load(part, tokens + weight.tokens, chars + weight.chars, bytes + (weight.bytes ?? 0)) > capacity) break;
         tokens += weight.tokens;
         chars += weight.chars;
+        bytes += weight.bytes ?? 0;
         offset += 1;
       }
       return offset;
@@ -769,20 +775,25 @@ export function compileChatGptWebPrompt(
             : formatChatGptWebMultipartStage(payload, transactionId, index + 1, multipartParts!).text;
           const tokens = tokenLimit - estimateTokens(fixedMessage);
           const chars = (limits.browserComposerCharLimit ?? Infinity) - fixedMessage.length;
-          if (tokens <= 0 || chars <= 0) {
+          // The final compaction Send has the same JSON body ceiling as inline compaction.
+          const bytes = final && parsed._compactionRequest
+            ? CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET - chatGptPromptJsonBytes(fixedMessage)
+            : Infinity;
+          if (tokens <= 0 || chars <= 0 || bytes <= 0) {
             throw new ChatGptWebAdapterError(
               `The Bigger Context ${final ? "final part's instructions and attachments" : "stage wrapper"} exceed the available message budget before any task history is added. Reduce those inputs before retrying.`,
               { status: 400, errorType: "invalid_request_error", code: "context_length_exceeded", retryable: false },
             );
           }
-          return { tokens, chars, tokenLimit, charLimit: limits.browserComposerCharLimit ?? Infinity };
+          return { tokens, chars, bytes, tokenLimit, charLimit: limits.browserComposerCharLimit ?? Infinity };
         });
         multipart.parts = partitionMultipartContext(records, multipartParts!, budgets);
         if (stagingEfforts.length > 1 && stagingEffort === "low" && multipart.parts.some((payload, index) => {
           const final = index === multipart.parts.length - 1;
           const text = final ? formatChatGptWebMultipartCommit(multipart, transactionId)
             : formatChatGptWebMultipartStage(payload, transactionId, index + 1, multipartParts!).text;
-          return estimateTokens(text) > budgets[index]!.tokenLimit || text.length > budgets[index]!.charLimit;
+          return estimateTokens(text) > budgets[index]!.tokenLimit || text.length > budgets[index]!.charLimit
+            || (final && parsed._compactionRequest && chatGptPromptJsonBytes(text) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET);
         })) continue;
         return { text: multipart.commit, images, ...attachments, multipart };
       }
@@ -823,7 +834,10 @@ export function compileChatGptWebPrompt(
     backendModel, mode.effort, capabilities, compiled.multipart.parts.length, parsed._chatgptModelFamily,
   ) : undefined;
   const exceedsCompactionBudget = (): boolean => compiled.multipart
-    ? estimateCompiledChatGptWebInputTokens(compiled, parsed.modelId, options?.multipartTransactionId) >= multipartTokenBudget!
+    ? chatGptPromptJsonBytes(formatChatGptWebMultipartCommit(
+      compiled.multipart, options?.multipartTransactionId ?? CHATGPT_ESTIMATE_TRANSACTION_ID,
+    )) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET
+      || estimateCompiledChatGptWebInputTokens(compiled, parsed.modelId, options?.multipartTransactionId) >= multipartTokenBudget!
     : chatGptPromptJsonBytes(compiled.text) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET;
 
   if (options?.requireCompleteHistory) {

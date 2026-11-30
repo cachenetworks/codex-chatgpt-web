@@ -114,6 +114,25 @@ test("Bigger Context compaction preserves a whole record above the inline JSON b
     .toEqual([parsed.context.messages[0]!.content]);
 });
 
+test("compaction keeps text around embedded image bytes without staging an oversized record", () => {
+  const uri = "data:image/png;base64," + "aZ9+".repeat(150_000);
+  const parsed = request("Inspect the output");
+  parsed._compactionRequest = true;
+  parsed._chatgptModelFamily = "6.2";
+  parsed.context.messages.push(
+    { role: "toolResult", toolCallId: "capture", toolName: "capture", isError: false, content: `Before ${uri} after`, timestamp: 2 },
+    { role: "assistant", content: [{ type: "toolCall", id: "check", name: "check", arguments: { parts: [uri, "keep this"] } }], timestamp: 3 },
+  );
+  const compiled = compileBiggerContextPrompt(parsed, capabilities, undefined, { omitImages: true });
+  expect(compiled.multipart).toBeUndefined();
+  expect(compiled.images).toEqual([]);
+  expect(compiled.text).toContain("Before [Embedded image data omitted.] after");
+  expect(compiled.text).toContain('"parts":["[Embedded image data omitted.]","keep this"]');
+  expect(compiled.text).not.toContain("data:image/");
+  expect(compiled.trimmedCompactionMessages).toBeUndefined();
+  expect(parsed.context.messages[1]).toMatchObject({ content: `Before ${uri} after` });
+});
+
 test("the same GPT-6 history uses two messages on Plus and fits inline on Pro", () => {
   const parsed = request("");
   parsed._chatgptModelFamily = "6";

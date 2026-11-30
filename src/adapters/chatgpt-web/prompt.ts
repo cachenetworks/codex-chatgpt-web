@@ -215,6 +215,11 @@ export function chatGptPromptJsonBytes(text: string): number {
 const DROPPED_IMAGE_NOTE =
   `[older image not attached: ChatGPT accepts at most ${CHATGPT_MAX_INPUT_IMAGES} per message]`;
 export const OMITTED_IMAGE_NOTE = "[Image omitted because Web image uploads are disabled.]";
+const OMITTED_IMAGE_URI_NOTE = "[Embedded image data omitted.]";
+
+export function omitInlineImageDataUris(text: string): string {
+  return text.replace(/data:image\/[a-z0-9.+-]+(?:;[a-z0-9_.=-]+)*;base64,[a-z0-9+/_=-]+/gi, OMITTED_IMAGE_URI_NOTE);
+}
 
 /**
  * A fresh compaction epoch receives the complete canonical context, so every still-relevant image
@@ -227,6 +232,7 @@ interface ImageBudget {
   seen: number;
   dropped: number;
   omitImages?: boolean;
+  omitInlineImageData?: boolean;
 }
 
 function inputContent(
@@ -234,15 +240,16 @@ function inputContent(
   images: ChatGptWebPromptImage[],
   budget: ImageBudget,
 ): unknown {
-  if (typeof content === "string") return content;
+  const textContent = budget.omitInlineImageData ? omitInlineImageDataUris : (value: string) => value;
+  if (typeof content === "string") return textContent(content);
   const semantic = content.filter(part =>
     part.type !== "image" || !isOnePixelPngDataUrl(part.imageUrl)
   );
   if (!semantic.some(part => part.type === "image")) {
-    return semantic.filter(part => part.type === "text").map(part => part.text).join("\n");
+    return semantic.filter(part => part.type === "text").map(part => textContent(part.text)).join("\n");
   }
   return semantic.map(part => {
-    if (part.type === "text") return { type: "text", text: part.text };
+    if (part.type === "text") return { type: "text", text: textContent(part.text) };
     if (budget.omitImages) return { type: "text", text: OMITTED_IMAGE_NOTE };
     budget.seen += 1;
     if (budget.seen <= budget.dropped) return { type: "text", text: DROPPED_IMAGE_NOTE };
@@ -263,16 +270,19 @@ export function countChatGptContextImages(messages: readonly CodexMessage[]): nu
   return total;
 }
 
-function assistantContent(content: CodexAssistantContentPart[]): unknown[] {
+function assistantContent(content: CodexAssistantContentPart[], omitInlineImageData?: boolean): unknown[] {
+  const textContent = omitInlineImageData ? omitInlineImageDataUris : (value: string) => value;
   return content.map(part => {
-    if (part.type === "text") return { type: "text", text: part.text };
-    if (part.type === "thinking") return { type: "thinking_summary", text: part.thinking };
+    if (part.type === "text") return { type: "text", text: textContent(part.text) };
+    if (part.type === "thinking") return { type: "thinking_summary", text: textContent(part.thinking) };
     return {
       type: "tool_call",
       id: part.id,
       name: part.name,
       ...(part.namespace ? { namespace: part.namespace } : {}),
-      arguments: part.arguments,
+      arguments: omitInlineImageData
+        ? JSON.parse(omitInlineImageDataUris(JSON.stringify(part.arguments)))
+        : part.arguments,
     };
   });
 }
@@ -346,7 +356,7 @@ function messageEnvelope(
     return {
       role: "assistant",
       ...(message.phase ? { phase: message.phase } : {}),
-      content: assistantContent(message.content),
+      content: assistantContent(message.content, budget.omitInlineImageData),
     };
   }
   return { role: message.role, content: inputContent(message.content, images, budget) };
@@ -677,6 +687,7 @@ export function compileChatGptWebPrompt(
       seen: 0,
       dropped: options?.omitImages ? 0 : Math.max(0, countChatGptContextImages(sourceMessages) - CHATGPT_MAX_INPUT_IMAGES),
       omitImages: options?.omitImages,
+      omitInlineImageData: options?.omitImages || parsed._compactionRequest,
     };
     const skillFiles: ChatGptSkillFile[] = [];
     const messages = sourceMessages.map(message => {

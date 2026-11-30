@@ -25,7 +25,7 @@ import { ChatGptWebAdapterError, chatGptToolTimeoutError } from "./adapter-error
 import { ChatGptBrowserWorker, chatGptSuspensionClock, remainingStageBudgetMs } from "./browser-worker";
 import { extractChatGptTurnEnvironment, extractChatGptTurnIdentity, priorChatGptAbortedTurnIds } from "./environment";
 import { CHATGPT_WEB_LUNA_MODEL_ID, resolveChatGptWebModelMode, type ChatGptWebCapabilities } from "./model";
-import { chatGptReadOnlyContextWarning, compileChatGptWebPrompt, OMITTED_IMAGE_NOTE } from "./prompt";
+import { chatGptReadOnlyContextWarning, compileChatGptWebPrompt, omitInlineImageDataUris, OMITTED_IMAGE_NOTE } from "./prompt";
 import { createChatGptStructuredOutputValidator } from "./output-validation";
 import { chatGptWebTurnRetryPolicy } from "./retry-policy";
 import { TurnBroker, type BrokerToolRequest, type BrokerToolResult, type TurnBrokerOwner } from "./turn-broker";
@@ -232,9 +232,10 @@ function structuredContent(text: string): unknown | undefined {
 }
 
 function brokerContent(content: string | CodexContentPart[], omitImages: boolean): unknown[] {
-  if (typeof content === "string") return [{ type: "text", text: content }];
+  const textContent = omitImages ? omitInlineImageDataUris : (value: string) => value;
+  if (typeof content === "string") return [{ type: "text", text: textContent(content) }];
   return content.map(part => {
-    if (part.type === "text") return { type: "text", text: part.text };
+    if (part.type === "text") return { type: "text", text: textContent(part.text) };
     if (omitImages) return { type: "text", text: OMITTED_IMAGE_NOTE };
     const parsed = parseDataUrl(part.imageUrl);
     if (parsed) return { type: "image", data: parsed.base64, mimeType: parsed.mediaType };
@@ -247,7 +248,7 @@ function brokerResult(message: CodexToolResultMessage, omitImages: boolean): Bro
   const text = typeof message.content === "string"
     ? message.content
     : message.content.filter(part => part.type === "text").map(part => part.text).join("\n");
-  const structured = structuredContent(text);
+  const structured = structuredContent(omitImages ? omitInlineImageDataUris(text) : text);
   return {
     content,
     ...(structured !== undefined ? { structuredContent: structured } : {}),

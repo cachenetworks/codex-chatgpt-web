@@ -207,7 +207,7 @@ test.each(["checkpoint", "final instruction", "system"] as const)(
   }, 30_000,
 );
 
-test("multipart compaction keeps atomic records below the total ceiling and still rejects oversized stages", () => {
+test("multipart compaction omits an older atomic record that cannot fit in any stage", () => {
   const parsed = request();
   parsed.context.messages = [
     { role: "user", content: "word ".repeat(110_000), timestamp: 1 },
@@ -215,11 +215,11 @@ test("multipart compaction keeps atomic records below the total ceiling and stil
   ];
   const compiled = compileChatGptWebPrompt(parsed, capabilities, turnToken, { experimentalMultipartParts: 6 });
   expect(estimateCompiledChatGptWebInputTokens(compiled, parsed.modelId)).toBeLessThan(240_000);
-  expect(compiled.trimmedCompactionMessages).toBeUndefined();
+  expect(compiled.trimmedCompactionMessages).toBe(1);
   expect(compiled.multipart!.parts.flatMap(part => JSON.parse(part).records)
     .filter(record => record.kind === "message").map(record => record.message.content))
-    .toEqual(parsed.context.messages.map(message => message.content));
-  expect(() => assertMultipartFits(compiled, parsed)).toThrow("No ChatGPT effort available");
+    .toEqual(["checkpoint now"]);
+  expect(() => assertMultipartFits(compiled, parsed)).not.toThrow();
 });
 
 test("multipart compaction counts and rebuilds image and skill attachments after trimming", () => {

@@ -15,6 +15,7 @@ import { ChatGptWebAdapterError } from "./adapter-error";
 import { restoreCompactionTaskMessages } from "./compaction-continuation";
 import { chatGptTurnUserRevisionHistory, extractChatGptTurnIdentity } from "./environment";
 import { estimateCompiledChatGptWebInputTokens } from "./input-tokens";
+import { checkChatGptWebTransport } from "./transport-budget";
 import { estimateTokens } from "../../lib/token-estimate";
 import type { CodexAssistantContentPart, CodexContentPart, CodexMessage, CodexParsedRequest } from "../../types";
 import { isOnePixelPngDataUrl, isReadableCompactionSummaryText } from "../../responses/compaction";
@@ -827,18 +828,24 @@ export function compileChatGptWebPrompt(
   let compiled = build(sourceMessages);
   if (!parsed._compactionRequest) return compiled;
 
-  // Match browser-worker's exclusive transaction ceiling, including wrappers, acknowledgements,
-  // attachments and the platform reserve. The legacy inline byte cap does not apply to multipart.
-  // Individual records remain atomic; browser preflight still rejects any part that cannot fit.
+  // Check staged messages against the same limits as browser submission. The final Send
+  // also needs the inline compaction byte cap, since it carries the summary request.
   const multipartTokenBudget = compiled.multipart ? resolveChatGptWebMultipartContextWindow(
     backendModel, mode.effort, capabilities, compiled.multipart.parts.length, parsed._chatgptModelFamily,
   ) : undefined;
-  const exceedsCompactionBudget = (): boolean => compiled.multipart
-    ? chatGptPromptJsonBytes(formatChatGptWebMultipartCommit(
-      compiled.multipart, options?.multipartTransactionId ?? CHATGPT_ESTIMATE_TRANSACTION_ID,
-    )) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET
-      || estimateCompiledChatGptWebInputTokens(compiled, parsed.modelId, options?.multipartTransactionId) >= multipartTokenBudget!
-    : chatGptPromptJsonBytes(compiled.text) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET;
+  const exceedsCompactionBudget = (): boolean => {
+    if (!compiled.multipart) return chatGptPromptJsonBytes(compiled.text) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET;
+    if (!("modelId" in mode)) throw new Error("Zero Risk does not support multipart compaction");
+    try {
+      const transport = checkChatGptWebTransport(
+        compiled, parsed.modelId, mode, capabilities, parsed._chatgptModelFamily, options?.multipartTransactionId,
+      );
+      return chatGptPromptJsonBytes(transport.finalPrompt) > CHATGPT_COMPACTION_PROMPT_JSON_BYTE_BUDGET;
+    } catch (error) {
+      if (error instanceof ChatGptWebAdapterError && error.code === "context_length_exceeded") return true;
+      throw error;
+    }
+  };
 
   if (options?.requireCompleteHistory) {
     if (exceedsCompactionBudget()) throw new ChatGptWebAdapterError(

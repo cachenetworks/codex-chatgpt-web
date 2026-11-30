@@ -3605,10 +3605,11 @@ test("Bigger Context fits mixed-density whole records within both token and comp
     }, capabilities, undefined, { experimentalMultipartParts: 6 });
     const multipart = compiled.multipart!;
     const records = multipart.parts.flatMap(part => JSON.parse(part).records);
-    expect(records).toEqual(contents.map((content, message_index) => ({
+    const trimmed = contents.includes(whitespace) ? 1 : 0;
+    expect(records).toEqual(contents.slice(trimmed).map((content, message_index) => ({
       kind: "message", message_index, message: { role: "user", content },
     })));
-    expect(compiled.trimmedCompactionMessages).toBeUndefined();
+    expect(compiled.trimmedCompactionMessages ?? 0).toBe(trimmed);
 
     const transaction = "ctx_0123456789abcdef0123456789abcdef";
     const stages = multipart.parts.slice(0, -1).map((payload, index) => (

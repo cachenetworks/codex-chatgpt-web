@@ -5,7 +5,7 @@ import { atomicWriteFile } from "../config";
 import { estimateTokens } from "../lib/token-estimate";
 
 export const DEV_CHAT_MODELS = [
-  "chatgpt-web/gpt-6.2-sol-instant",
+  "chatgpt-web/latest", "chatgpt-web/gpt-6.2-sol-instant",
   "chatgpt-web/gpt-6.2-sol",
   "chatgpt-web/gpt-6-sol-instant",
   "chatgpt-web/gpt-6-sol",

@@ -47,7 +47,7 @@ describe("fixed ChatGPT Web model routes", () => {
       ["chatgpt-web/pro", "ultra", "max"],
     ]);
     expect(CHATGPT_WEB_MODEL_ROUTES.map(route => route.displayName)).toEqual([
-      "GPT-6.2 Sol Instant (Web)", "GPT-6.2 Sol (Web)",
+      "ChatGPT Latest (Web)", "GPT-6.2 Sol Instant (Web)", "GPT-6.2 Sol (Web)",
       "GPT-6 Sol Instant (Web)", "GPT-6 Sol (Web)",
       "GPT-5.6 Sol Instant (Web)", "GPT-5.6 Sol (Web)", "GPT-5.6 Pro (Web)", "GPT-6 Pro (Web)",
     ]);
@@ -56,7 +56,7 @@ describe("fixed ChatGPT Web model routes", () => {
 
   test("exposes only Plus-eligible routes without the Pro account capability", () => {
     expect(availableChatGptWebModelRoutes(plus).map(route => route.slug)).toEqual([
-      "chatgpt-web/gpt-6.2-sol-instant",
+      "chatgpt-web/latest", "chatgpt-web/gpt-6.2-sol-instant",
       "chatgpt-web/gpt-6.2-sol",
       "chatgpt-web/gpt-6-sol-instant",
       "chatgpt-web/gpt-6-sol",
@@ -75,7 +75,7 @@ describe("fixed ChatGPT Web model routes", () => {
     const config = { ...defaultConfig("full"), extraHighAvailable: true, proAvailable: false };
     expect(availableChatGptWebModelRoutes(config).map(route => route.slug))
       .toEqual([
-        "chatgpt-web/gpt-6.2-sol-instant", "chatgpt-web/gpt-6.2-sol",
+        "chatgpt-web/latest", "chatgpt-web/gpt-6.2-sol-instant", "chatgpt-web/gpt-6.2-sol",
         "chatgpt-web/gpt-6-sol-instant", "chatgpt-web/gpt-6-sol",
         "chatgpt-web/gpt-5.6-sol-instant", "chatgpt-web/gpt-5.6-sol",
       ]);

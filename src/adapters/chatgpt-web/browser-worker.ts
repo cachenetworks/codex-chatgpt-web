@@ -554,7 +554,7 @@ export class ChatGptSubmissionRejectionObserver {
 }
 
 type SelectedChatGptWebModelMode = ChatGptWebModelMode & {
-  modelFamily?: "5.6" | "6" | "6.2";
+  modelFamily?: "5.6" | "6" | "6.2" | "latest";
   selection?: { url: string; label: string };
   lockedInstant?: true;
   usageModel?: ChatGptUsageModel;
@@ -843,7 +843,7 @@ export interface BrowserTurn {
   traceId: string;
   modelId: string;
   reasoning?: string;
-  modelFamily?: "5.6" | "6" | "6.2";
+  modelFamily?: "5.6" | "6" | "6.2" | "latest";
   capabilities: ChatGptWebCapabilities;
   prepare: (transactionId?: string) => Promise<CompiledChatGptWebPrompt & { release: () => void }>;
   prepareResume?: (transactionId?: string) => Promise<CompiledChatGptWebPrompt & { release: () => void }>;
@@ -2138,7 +2138,7 @@ export class ChatGptBrowserWorker {
     capabilities: ChatGptWebCapabilities,
     captureDiagnostic?: (checkpoint: string) => Promise<void>,
     trackUsage = false,
-    modelFamily?: "5.6" | "6" | "6.2",
+    modelFamily?: "5.6" | "6" | "6.2" | "latest",
   ): Promise<SelectedChatGptWebModelMode> {
     const mode = resolveChatGptWebModelMode(modelId, reasoning, capabilities);
     const composer = await this.activeComposer(page);

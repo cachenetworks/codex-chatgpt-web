@@ -49,6 +49,7 @@ function routedModelPriority(
   if (priority === undefined
     || config.subagentProtocol !== "compatibility-v1"
     || ![
+      "chatgpt-web/latest",
       "chatgpt-web/light",
       "chatgpt-web/gpt-5.6-sol-instant",
       "chatgpt-web/gpt-5.6-sol",

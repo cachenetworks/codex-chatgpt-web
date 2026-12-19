@@ -230,7 +230,7 @@ function chatGptModelControlUnavailableError(diagnostic: string): Error {
 
 function unconfirmedLockedInstantError(): ChatGptWebAdapterError {
   return new ChatGptWebAdapterError(
-    "ChatGPT could not confirm GPT-6 Instant in the model picker. The message was not sent.",
+    "ChatGPT could not confirm GPT-6.2 Sol Instant in the model picker. The message was not sent.",
     { status: 400, errorType: "invalid_request_error", code: "model_version_unavailable", retryable: false },
   );
 }
@@ -2206,24 +2206,26 @@ export class ChatGptBrowserWorker {
         await throwIfChatGptRateLimitDialog(page);
         await throwIfChatGptSessionFailureAlert(page);
         const panel = chatGptLockedEffortPanel(activation.menu);
-        if ((modelFamily !== "6" && modelFamily !== "6.2") || mode.effort !== "low") {
+        if (modelFamily !== "6" && modelFamily !== "6.2" && modelFamily !== "latest") {
           throw new ChatGptWebAdapterError(await chatGptLockedEffortMessage(panel, mode.displayLabel), {
             status: 400, errorType: "invalid_request_error", code: "chatgpt_effort_locked", retryable: false,
           });
         }
         const url = page.url();
-        if (!await hasConfirmedLockedInstant(activation, modelFamily)) {
-          const lockedOption = await chatGptModelOption(panel, { version: modelFamily, name: "sol" });
-          await lockedOption.click({ timeout: 5_000 });
-        }
+        activation = await selectChatGptModelFamily(
+          activation, "6.2", () => activateChatGptEffortMenu(page, currentEffort), "low",
+        );
+        if (!await hasConfirmedLockedInstant(activation, "6.2")) throw unconfirmedLockedInstantError();
         if (await currentEffort.getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
         await settleChatGptUi();
         const label = (await currentEffort.innerText()).trim();
-        if (!chatGptModelFamilyMatches([label], modelFamily, "low")) {
+        if (!chatGptModelFamilyMatches([label], "6.2", "low")) {
           throw unconfirmedLockedInstantError();
         }
+        console.info("[chatgpt-web] selected GPT-6.2 Sol Instant because the requested ChatGPT effort is unavailable");
         const selected: SelectedChatGptWebModelMode = {
-          ...mode, modelFamily, selection: { url, label }, lockedInstant: true,
+          ...mode, effort: "low", displayLabel: "Instant", uiEffortIndex: 0,
+          modelFamily: "6.2", selection: { url, label }, lockedInstant: true,
           ...(trackUsage ? { usageModel: "other" as const } : {}),
         };
         await this.assertSelectedEffort(page, selected);

@@ -209,7 +209,7 @@ export interface ChatGptEffortActivation {
   slider: Locator;
 }
 
-// #993, November 15; extended November 23 for the three-family picker (Latest, 6, GPT-5.6 Sol).
+// #993, November 15; extended for the Latest, 6.2, 6 and 5.6 family rows.
 // The active list contains the model families and exactly two disabled effort rows.
 // A locked upsell or an unmounted slider alone proves nothing.
 const radio = '[role="menuitemradio"]';
@@ -217,10 +217,10 @@ const enabledFamily = radio + ':not([data-disabled]):not([aria-disabled="true"])
 const disabledEffort = radio + '[aria-disabled="true"][data-disabled][aria-checked="false"][data-state]';
 const lockedPanel = '[data-active="true"][aria-hidden="false"]:not([inert]):not([inert] *)'
   + `:has(> ${enabledFamily}[aria-checked="true"][data-model-selected])`
-  + `:has(> ${enabledFamily} [data-menu-row-content] > :text-is("6"))`
-  + `:has(> ${enabledFamily} [data-menu-row-content] > :text-is("GPT-5.6 Sol"), > ${enabledFamily}${noExplicitName} ${gpt56Notice})`
+  + `:has(> ${enabledFamily} [data-menu-row-content] > :text-is("6"), > ${enabledFamily} [data-menu-row-content] > :text-is("6.2"), > ${enabledFamily} [data-menu-row-content] > :text-is("Latest"))`
+  + `:has(> ${enabledFamily} [data-menu-row-content] > :text-is("GPT-5.6 Sol"), > ${enabledFamily} [data-menu-row-content] > :text-is("GPT-5.6"), > ${enabledFamily}${noExplicitName} ${gpt56Notice}, > ${enabledFamily}${noExplicitName} ${gpt56PlainNoticeRow})`
   + `:has(> ${disabledEffort} ~ ${disabledEffort}):not(:has(> ${disabledEffort} ~ ${disabledEffort} ~ ${disabledEffort}))`
-  + `:not(:has(> :nth-child(6 of ${radio})))`
+  + `:not(:has(> :nth-child(7 of ${radio})))`
   + ':not(:has([role="slider"]))';
 
 export function chatGptLockedEffortPanel(menu: Locator): Locator {

@@ -354,7 +354,7 @@ test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)(`smoke requires positive Luna
   } finally { await browser.close(); }
 }, 40_000);
 
-test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("the limited Plus picker reports locked efforts and verifies explicit Instant again before Send (#993)", async () => {
+test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("the limited Plus picker falls back to verified GPT-6.2 Sol Instant before Send (#993)", async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHATGPT_DOM_TEST_BROWSER, headless: true });
   try {
     const page = await browser.newPage();
@@ -364,12 +364,11 @@ test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("the limited Plus picker repo
     worker.ensurePage = async () => page;
     worker.prepareChatSurface = async () => {};
     const caps = { localToolsEnabled: false, solAvailable: true, extraHighAvailable: false, proAvailable: false };
-    const highError = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "high", caps, undefined, false, "6")
-      .catch((error: Error) => error);
-    expect(highError.code).toBe("chatgpt_effort_locked");
-    expect(highError.message).toContain("Limite atingido");
-    const selected = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "low", caps, undefined, false, "6");
-    expect(selected.selection.label).toBe("6 Instant");
+    const selected = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "high", caps, undefined, false, "6");
+    expect(selected).toMatchObject({
+      effort: "low", displayLabel: "Instant", modelFamily: "6.2", lockedInstant: true,
+    });
+    expect(selected.selection.label).toBe("GPT-6.2 Sol Instant");
     await worker.assertSelectedEffort(page, selected);
     await page.locator("#announcement").evaluate(node => { node.textContent = "5.6 Instant, 1 de 1."; });
     const mismatch = await worker.assertSelectedEffort(page, selected).catch((error: Error) => error);
@@ -419,24 +418,22 @@ test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("a disabled upsell does not l
   } finally { await browser.close(); }
 }, 10_000);
 
-test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("the three-family limited Plus picker recognizes locked efforts alongside Latest", async () => {
+test.skipIf(!process.env.CHATGPT_DOM_TEST_BROWSER)("the limited Latest picker falls back to GPT-6.2 Sol Instant", async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHATGPT_DOM_TEST_BROWSER, headless: true });
   try {
     const page = await browser.newPage();
     const html = readFileSync(new URL("./fixtures/chatgpt-locked-efforts-2026-11-15.html", import.meta.url), "utf8")
       .replace(
         '<div role="menuitemradio" aria-checked="true" data-model-selected="true"><div data-menu-row-content><span>6</span></div></div>',
-        '<div role="menuitemradio" aria-checked="false"><div data-menu-row-content><span>Latest</span></div></div>\n'
-          + '<div role="menuitemradio" aria-checked="true" data-model-selected="true"><div data-menu-row-content><span>6</span></div></div>',
+        '<div role="menuitemradio" aria-checked="true" data-model-selected="true"><div data-menu-row-content><span>Latest</span></div></div>\n'
+          + '<div role="menuitemradio" aria-checked="false"><div data-menu-row-content><span>6</span></div></div>',
       );
     await page.setContent(html);
     const worker = Object.create(ChatGptBrowserWorker.prototype);
     const caps = { localToolsEnabled: false, solAvailable: true, extraHighAvailable: false, proAvailable: false };
-    const highError = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "high", caps, undefined, false, "6")
-      .catch((error: Error) => error);
-    expect(highError.code).toBe("chatgpt_effort_locked");
-    const selected = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "low", caps, undefined, false, "6");
-    expect(selected.selection.label).toBe("6 Instant");
+    const selected = await worker.selectModelAndEffort(page, "gpt-5.6-sol", "high", caps, undefined, false, "latest");
+    expect(selected).toMatchObject({ effort: "low", modelFamily: "6.2", lockedInstant: true });
+    expect(selected.selection.label).toBe("GPT-6.2 Sol Instant");
     await worker.assertSelectedEffort(page, selected);
   } finally { await browser.close(); }
 }, 15_000);
